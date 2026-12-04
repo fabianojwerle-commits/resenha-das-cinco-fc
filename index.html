@@ -11,6 +11,22 @@ async function importar(p,el){const jogadores=check(await db.from('jogadores').s
 const mes=v=>v?new Date(v+'T12:00:00').toLocaleDateString('pt-BR',{month:'long',year:'numeric'}):'—';
 function receber(el,j,vista){const f=document.createElement('form');f.hidden=true;const val=document.createElement('input');val.type='number';val.min='0.01';val.max=String(j.saldo);val.step='0.01';val.value=String(j.saldo);val.required=true;val.setAttribute('aria-label','Valor recebido');const forma=document.createElement('select');forma.setAttribute('aria-label','Forma de pagamento');for(const x of ['pix','copa']){const o=document.createElement('option');o.value=x;o.textContent=x==='pix'?'Pix':'Copa';forma.append(o)}const b=document.createElement('button');b.textContent='Confirmar recebimento';campo(f,"Valor recebido",val);campo(f,"Forma de pagamento",forma);const dt=document.createElement("input");dt.type="date";dt.required=true;dt.value=hoje();campo(f,"Data efetiva do pagamento",dt);const obs=document.createElement("textarea");obs.rows=2;campo(f,"Observação (opcional)",obs);f.append(b);action(el,'Registrar pagamento',async()=>{f.hidden=!f.hidden});el.append(f);f.onsubmit=async e=>{e.preventDefault();if(busy)return;const v=Number(val.value);if(!Number.isFinite(v)||v<=0||v>Number(j.saldo))return;if(!confirm('Registrar '+money(v)+' via '+forma.value+' para '+j.nome+'?'))return;busy=true;b.disabled=true;try{check(await db.rpc('registrar_pagamento',{p_mensalidade_id:vista==='mensalidades'?j.mensalidade_id:null,p_convocacao_id:vista==='avulsos'?j.convocacao_id:null,p_valor:v,p_forma:forma.value,p_data:dt.value,p_observacao:obs.value.trim()||null}));await view(vista)}catch(e){msg(e.message||'Erro ao registrar')}finally{busy=false;b.disabled=false}}}
 const categorias={mensalista:'Mensalista',avulso:'Avulso',goleiro_isento:'Goleiro isento'};
+async function gerirAfastamentos(box,j){
+ const lista=check(await db.rpc('consultar_afastamentos',{p_jogador_id:j.id}));
+ const titulo=document.createElement('h3');titulo.textContent='Afastamentos e retornos';box.append(titulo);
+ const aberto=lista.find(a=>!a.data_retorno);
+ for(const a of lista){const item=document.createElement('article');item.textContent=date(a.data_inicio)+' • '+a.motivo+' • '+(a.data_retorno?'Retorno '+date(a.data_retorno)+' • '+(a.modalidade_retorno==='por_jogo'?'Por jogo':'Mensalidade integral'):'Em afastamento');box.append(item);}
+ if(aberto){
+ const dt=document.createElement('input');dt.type='date';dt.value=hoje();dt.min=aberto.data_inicio;dt.max=hoje();campo(box,'Data do retorno',dt);
+ const mod=document.createElement('select');mod.add(new Option('Mensalidade integral','mensalidade'));mod.add(new Option('Pagamento por jogo','por_jogo'));campo(box,'Modalidade no mês do retorno',mod);
+ action(box,'Registrar retorno',async()=>{if(!dt.value||dt.value<aberto.data_inicio||dt.value>hoje())throw Error('Confira a data do retorno.');if(!confirm('Registrar retorno em '+date(dt.value)+'? A modalidade escolhida será aplicada conforme o regulamento.'))return;check(await db.rpc('registrar_retorno',{p_afastamento_id:aberto.id,p_data_retorno:dt.value,p_modalidade:mod.value}));await view('jogadores');msg('Retorno registrado.');});
+ }else if(j.ativo&&j.categoria==='mensalista'){
+ const dt=document.createElement('input');dt.type='date';dt.value=hoje();dt.max=hoje();campo(box,'Início do afastamento',dt);
+ const motivo=document.createElement('input');motivo.value='Lesão';campo(box,'Motivo do afastamento',motivo);
+ const obs=document.createElement('textarea');obs.rows=2;campo(box,'Observação (opcional)',obs);
+ action(box,'Registrar afastamento',async()=>{if(!dt.value||dt.value>hoje()||!motivo.value.trim())throw Error('Informe data válida e motivo.');if(!confirm('Registrar afastamento? A mensalidade do mês inicial permanece devida.'))return;check(await db.rpc('registrar_afastamento',{p_jogador_id:j.id,p_data_inicio:dt.value,p_motivo:motivo.value.trim(),p_observacao:obs.value.trim()||null}));await view('jogadores');msg('Afastamento registrado.');});
+ }
+}
 function gerirJogador(el,j){
  action(el,'Gerenciar jogador',async()=>{
  if(el.dataset.gestao)return;
@@ -24,6 +40,7 @@ function gerirJogador(el,j){
  if(j.categoria==='mensalista'&&j.ativo)action(box,'Saída dentro do prazo regulamentar',async()=>{const m=prompt('Motivo da saída:');if(!m?.trim())return;if(!confirm('Confirma que a saída foi comunicada até a divulgação da primeira lista do mês? A categoria será alterada desde o primeiro dia e a mensalidade será cancelada se não houver pagamento.'))return;check(await db.rpc('registrar_saida_mensalista',{p_jogador_id:j.id,p_motivo:m.trim(),p_confirmacao_prazo:true}));await view('jogadores');msg('Saída registrada.');});
  const titulo=document.createElement('h3');titulo.textContent='Histórico de categorias';box.append(titulo);
  for(const v of historico){const item=document.createElement('article');item.textContent=date(v.vigencia)+' • '+categorias[v.categoria]+' • '+(v.cancelado_em?'Cancelada: '+v.motivo_cancelamento:v.vigencia>hoje()?'Programada':'Histórico')+' • '+(v.motivo||'');box.append(item);if(!v.cancelado_em&&v.vigencia>hoje())action(item,'Cancelar alteração',async()=>{const m=prompt('Motivo do cancelamento:');if(!m?.trim()||!confirm('Cancelar esta alteração futura?'))return;check(await db.rpc('cancelar_vigencia',{p_id:v.id,p_motivo:m.trim()}));await view('jogadores');msg('Alteração cancelada.');});}
+ await gerirAfastamentos(box,j);
  action(box,'Fechar gestão',async()=>{box.remove();delete el.dataset.gestao;});
  });
 }
