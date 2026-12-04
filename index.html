@@ -41,6 +41,12 @@ function gerirJogador(el,j){
  const titulo=document.createElement('h3');titulo.textContent='Histórico de categorias';box.append(titulo);
  for(const v of historico){const item=document.createElement('article');item.textContent=date(v.vigencia)+' • '+categorias[v.categoria]+' • '+(v.cancelado_em?'Cancelada: '+v.motivo_cancelamento:v.vigencia>hoje()?'Programada':'Histórico')+' • '+(v.motivo||'');box.append(item);if(!v.cancelado_em&&v.vigencia>hoje())action(item,'Cancelar alteração',async()=>{const m=prompt('Motivo do cancelamento:');if(!m?.trim()||!confirm('Cancelar esta alteração futura?'))return;check(await db.rpc('cancelar_vigencia',{p_id:v.id,p_motivo:m.trim()}));await view('jogadores');msg('Alteração cancelada.');});}
  await gerirAfastamentos(box,j);
+ const vh=check(await db.rpc('consultar_historico_veteranos',{p_jogador_id:j.id}));
+ const vt=document.createElement('h3');vt.textContent='Condição de veterano';box.append(vt);
+ const vs=document.createElement('p');vs.textContent=j.veterano?'Veterano':'Não veterano';box.append(vs);
+ if(j.veterano||(j.ativo&&j.categoria==='mensalista'))action(box,j.veterano?'Registrar perda da condição':'Reconhecer veterano',async()=>{const m=prompt('Motivo e referência da decisão:');if(!m?.trim())return;if(!confirm(j.veterano?'Confirma a perda da condição conforme o regulamento?':'Confirma que os requisitos regulamentares, incluindo o tempo mínimo, foram atendidos e que o Conselho aprovou o reconhecimento?'))return;check(await db.rpc('alterar_veterano',{p_jogador_id:j.id,p_veterano:!j.veterano,p_motivo:m.trim(),p_confirmacao:true}));await view('jogadores');msg('Condição de veterano atualizada.');});
+ for(const v of vh){const item=document.createElement('article');item.textContent=date(v.criado_em)+' • '+(v.veterano?'Reconhecimento':'Perda da condição')+' • '+v.motivo;box.append(item);}
+
  action(box,'Fechar gestão',async()=>{box.remove();delete el.dataset.gestao;});
  });
 }
